@@ -1,0 +1,251 @@
+<!DOCTYPE html><html lang="es"> <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Inicio - DecoEvents Huancayo</title><link rel="stylesheet" href="/styles/main.css"><link rel="stylesheet" href="/styles/responsive.css"><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"></head> <body> <div class="auth-gate-overlay" id="auth-gate" hidden> <div class="auth-gate-modal"> <h2>Bienvenido a DecoEvents</h2> <p>Inicia sesión o crea tu cuenta para continuar.</p> <div class="auth-gate-forms"> <form id="gate-login"> <input type="email" name="email" placeholder="Email" required> <input type="password" name="password" placeholder="Contraseña" required> <button type="submit" class="btn btn-primary">Ingresar</button> </form> <form id="gate-signup"> <input type="text" name="full_name" placeholder="Nombre completo" required> <input type="email" name="email" placeholder="Email" required> <input type="password" name="password" placeholder="Contraseña" required> <button type="submit" class="btn btn-secondary">Crear cuenta</button> </form> </div> <div id="gate-message"></div> </div> </div> <script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const supabaseUrl = 'https://nhsrqbltygpodymjjdsg.supabase.co';
+  const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5oc3JxYmx0eWdwb2R5bWpqZHNnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ0MDkxMzMsImV4cCI6MjA3OTk4NTEzM30.5OVpyydV6L7jREqqFUGol-wAhZxCowEytpBOi5elXy8';
+  if (!window.supabaseClient) {
+    window.supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+  }
+  const supabase = window.supabaseClient;
+
+  const gate = document.getElementById('auth-gate');
+  const gateMsg = document.getElementById('gate-message');
+  const loginForm = document.getElementById('gate-login');
+  const signupForm = document.getElementById('gate-signup');
+
+  // Si ya se marcó una sesión activa, quita el overlay inmediatamente
+  if (localStorage.getItem('auth-session-active')) {
+    if (gate) gate.remove();
+    document.body.classList.remove('auth-locked');
+  }
+
+  function setMessage(text, type = 'info') {
+    if (!gateMsg) return;
+    gateMsg.textContent = text;
+    gateMsg.style.color = type === 'error' ? '#842029' : '#0f5132';
+    gateMsg.style.background = type === 'error' ? '#f8d7da' : '#d1e7dd';
+    gateMsg.style.border = type === 'error' ? '1px solid #f5c2c7' : '1px solid #badbcc';
+    gateMsg.style.padding = '10px';
+    gateMsg.style.borderRadius = '6px';
+    gateMsg.style.marginTop = '10px';
+  }
+
+  async function refreshGate() {
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        console.error('getSession error', error);
+        setMessage(error.message || 'No se pudo validar la sesión.', 'error');
+      }
+      const session = data?.session;
+      if (session) {
+        if (gate) gate.remove();
+        document.body.classList.remove('auth-locked');
+        localStorage.setItem('auth-session-active', '1');
+        return true;
+      } else {
+        localStorage.removeItem('auth-session-active');
+        if (gate) gate.hidden = false;
+        document.body.classList.add('auth-locked');
+        return false;
+      }
+    } catch (err) {
+      console.error(err);
+      setMessage('No se pudo conectar con Supabase. Revisa tu conexión.', 'error');
+      if (gate) gate.hidden = false;
+      document.body.classList.add('auth-locked');
+      return false;
+    }
+  }
+
+  if (loginForm) {
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = new FormData(loginForm);
+      const { error } = await supabase.auth.signInWithPassword({
+        email: form.get('email'),
+        password: form.get('password')
+      });
+    if (error) {
+      console.error('login error', error);
+      setMessage(error.message, 'error');
+      return;
+    }
+    setMessage('Sesión iniciada.');
+    // Oculta y elimina el overlay inmediatamente
+    if (gate) gate.remove();
+    document.body.classList.remove('auth-locked');
+    localStorage.setItem('auth-session-active', '1');
+    await refreshGate();
+    if (document.getElementById('auth-gate')) {
+      window.location.reload();
+    }
+  });
+  }
+
+  if (signupForm) {
+    signupForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = new FormData(signupForm);
+      const full_name = form.get('full_name');
+      const email = form.get('email');
+      const password = form.get('password');
+      const { data: signupData, error } = await supabase.auth.signUp({ email, password });
+      if (error) {
+        console.error('signup error', error);
+        setMessage(error.message, 'error');
+        return;
+      }
+      const userId = signupData.user?.id;
+      if (userId) {
+        await supabase.from('profiles').upsert({ id: userId, full_name, role: 'cliente' });
+      }
+      const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
+    if (loginError) {
+      console.error('auto-login error', loginError);
+      setMessage(`Cuenta creada. Debes confirmar el correo o iniciar sesión manualmente: ${loginError.message}`, 'error');
+      return;
+    }
+    setMessage('Cuenta creada e inicio de sesión correcto.');
+    if (gate) gate.remove();
+    document.body.classList.remove('auth-locked');
+    localStorage.setItem('auth-session-active', '1');
+    await refreshGate();
+    if (document.getElementById('auth-gate')) {
+      window.location.reload();
+    }
+  });
+}
+
+supabase.auth.onAuthStateChange(() => refreshGate());
+
+// Si ya hay sesión previa (o flag), intentar quitar de inmediato al cargar otra página
+if (localStorage.getItem('auth-session-active')) {
+  refreshGate();
+} else {
+  refreshGate();
+}
+</script> <header class="header"> <nav class="nav"> <div class="nav-container"> <div class="nav-logo"> <h2>DecoEvents Huancayo</h2> </div> <ul class="nav-menu"> <li><a href="/">Inicio</a></li> <li><a href="/servicios">Servicios</a></li> <li><a href="/galeria">Galería</a></li> <li><a href="/testimonios">Testimonios</a></li> <li><a href="/tienda">Tienda</a></li> <li><a href="/pedidos">Pedidos</a></li> <li><a href="/contacto">Contacto</a></li> </ul> <div class="nav-cart" id="cart-icon"> <i class="fas fa-shopping-cart"></i> <span id="cart-count">0</span> </div> <div class="nav-user" id="nav-user" style="display:none"> <i class="fas fa-user-circle"></i> <span id="nav-username"></span> <button id="nav-logout" class="nav-logout" style="display:none">Cerrar sesión</button> </div> <div class="nav-toggle"> <span></span> <span></span> <span></span> </div> </div> </nav> </header>   <section id="inicio" class="hero"> <div class="hero-background"> <img src="/principal.jpg" alt="Decoración elegante de eventos"> </div> <div class="hero-content"> <div class="container"> <h1 class="hero-title">Transformamos Tus Sueños en Realidad</h1> <p class="hero-subtitle">Creamos decoraciones únicas y memorables para aniversarios, quinceañeras, cumpleaños y eventos corporativos con el más alto nivel de elegancia y sofisticación.</p> <div class="hero-buttons"> <a href="/contacto" class="btn btn-primary">Solicitar Cotización</a> <a href="/galeria" class="btn btn-secondary">Ver Nuestro Trabajo</a> </div> </div> </div> </section>  <section class="overview"> <div class="container"> <div class="overview-content"> <h2>¿Por Qué Elegirnos?</h2> <p>Con años de experiencia en el sector de decoraciones para eventos, nos especializamos en crear ambientes únicos que hacen que cada celebración sea inolvidable. Desde bodas románticas hasta eventos corporativos sofisticados, nuestro equipo de expertos se encarga de cada detalle.</p> <div class="overview-features"> <div class="feature"> <i class="fas fa-palette"></i> <h3>Diseños Personalizados</h3> <p>Cada evento es único, por eso creamos diseños a medida para tus necesidades específicas.</p> </div> <div class="feature"> <i class="fas fa-clock"></i> <h3>Puntualidad Garantizada</h3> <p>Entregamos a tiempo y nos aseguramos de que todo esté perfecto el día del evento.</p> </div> <div class="feature"> <i class="fas fa-star"></i> <h3>Calidad Premium</h3> <p>Utilizamos solo los mejores materiales y técnicas para resultados excepcionales.</p> </div> <div class="feature"> <i class="fas fa-car"></i> <h3>Atención Inmediata</h3> <p>Realizamos nuestros servicios en todo Huancayo y alrededores.</p> </div> </div> <a href="/servicios" class="btn btn-primary">Conoce Nuestros Servicios</a> </div> </div> </section>  <script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const supabaseUrl = 'https://nhsrqbltygpodymjjdsg.supabase.co';
+  const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5oc3JxYmx0eWdwb2R5bWpqZHNnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ0MDkxMzMsImV4cCI6MjA3OTk4NTEzM30.5OVpyydV6L7jREqqFUGol-wAhZxCowEytpBOi5elXy8';
+  if (!window.supabaseClient) {
+    window.supabaseClient = createClient(supabaseUrl, supabaseAnonKey);
+  }
+  const supabase = window.supabaseClient;
+
+  const ensureSession = async () => {
+    const { data } = await supabase.auth.getSession();
+    return data.session;
+  };
+
+  window.addEventListener('cart:checkout', async (event) => {
+    const { cart, total } = event.detail || {};
+    if (!cart || !cart.length) return;
+
+    const session = await ensureSession();
+    if (!session) {
+      window.showMessage?.('Inicia sesión para completar la compra.', 'error');
+      return;
+    }
+
+    const user = session.user;
+    await supabase.from('profiles').upsert({ id: user.id, full_name: user.email, role: 'cliente' });
+
+    const { data: order, error: orderErr } = await supabase
+      .from('orders')
+      .insert({ user_id: user.id, total })
+      .select()
+      .single();
+
+    if (orderErr) {
+      console.error('orderErr', orderErr);
+      window.showMessage?.('No se pudo crear la orden. Intenta de nuevo.', 'error');
+      return;
+    }
+
+    const itemsPayload = cart.map(item => ({
+      order_id: order.id,
+      product_id: item.productId || null,
+      quantity: item.quantity,
+      price: item.price
+    }));
+
+    const { error: itemsErr } = await supabase.from('order_items').insert(itemsPayload);
+    if (itemsErr) {
+      console.error('itemsErr', itemsErr);
+      window.showMessage?.('No se pudo guardar los ítems de la orden.', 'error');
+      return;
+    }
+
+    window.showMessage?.('Orden registrada con éxito. Gracias por tu compra!', 'success');
+    window.clearCart?.();
+  });
+</script> <!-- Cart Modal --> <div id="cart-modal" class="cart-modal"> <div class="cart-content"> <span class="close">&times;</span> <h2>Carrito de Compras</h2> <div id="cart-items"></div> <div class="cart-total"> <strong>Total: S/ <span id="cart-total">0</span></strong> </div> <button class="btn btn-primary" id="checkout-btn">Proceder al Pago</button> </div> </div> <footer class="footer"> <div class="container"> <div class="footer-content"> <div class="footer-section"> <h3>DecoEvents Huancayo</h3> <p>Especializados en crear momentos inolvidables a través de decoraciones únicas y personalizadas para todo tipo de celebraciones.</p> <div class="social-links"> <a href="https://www.facebook.com/nelida.delrioescobar"><i class="fab fa-facebook"></i></a> <a href="https://www.tiktok.com/@nelidadelrioes985"><i class="fab fa-tiktok"></i></a> <a href="https://www.instagram.com/nelisdecor_events1510/"><i class="fab fa-instagram"></i></a> <a href="#"><i class="fab fa-pinterest"></i></a> </div> </div> <div class="footer-section"> <h4>Servicios</h4> <ul> <li><a href="/servicios">Bodas</a></li> <li><a href="/servicios">Quinceañeras</a></li> <li><a href="/servicios">Cumpleaños</a></li> <li><a href="/servicios">Eventos Corporativos</a></li> <li><a href="/servicios">Graduaciones</a></li> </ul> </div> <div class="footer-section"> <h4>Enlaces Rápidos</h4> <ul> <li><a href="/">Inicio</a></li> <li><a href="/galeria">Galería</a></li> <li><a href="/testimonios">Testimonios</a></li> <li><a href="/contacto">Contacto</a></li> </ul> </div> <div class="footer-section"> <h4>Contacto</h4> <div class="footer-contact"> <p><i class="fas fa-map-marker-alt"></i> Av. Elegancia 123, Centro</p> <p><i class="fas fa-phone"></i> +51 956 726 612</p> <p><i class="fas fa-envelope"></i> info@eleganteventos.com</p> </div> </div> </div> <div class="footer-bottom"> <p>&copy; 2024 DecoEvents Huancayo. Todos los derechos reservados.</p> </div> </div> </footer> <script src="/scripts/main.js"></script> <script type="module">
+      import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+      if (!window.supabaseClient) {
+        window.supabaseClient = createClient(
+          'https://nhsrqbltygpodymjjdsg.supabase.co',
+          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5oc3JxYmx0eWdwb2R5bWpqZHNnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ0MDkxMzMsImV4cCI6MjA3OTk4NTEzM30.5OVpyydV6L7jREqqFUGol-wAhZxCowEytpBOi5elXy8'
+        );
+      }
+      const supabase = window.supabaseClient;
+
+      const navUser = document.getElementById('nav-user');
+      const navUsername = document.getElementById('nav-username');
+      const navLogout = document.getElementById('nav-logout');
+
+      // Mostrar nombre en cuanto cargue si hay caché
+      const cachedName = localStorage.getItem('sb-username');
+      if (cachedName && navUser && navUsername) {
+        navUsername.textContent = cachedName;
+        navUser.style.display = 'flex';
+      }
+
+      async function setUsername() {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          navUser?.setAttribute('style','display:none');
+          if (navLogout) navLogout.style.display = 'none';
+          localStorage.removeItem('sb-username');
+          return;
+        }
+        const user = data.session.user;
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', user.id)
+          .single();
+        const name = profile?.full_name || user.email || 'Usuario';
+        localStorage.setItem('sb-username', name);
+        if (navUsername) navUsername.textContent = name;
+        if (navUser) navUser.style.display = 'flex';
+        if (navLogout) navLogout.style.display = 'inline-block';
+      }
+
+      setUsername();
+      supabase.auth.onAuthStateChange(() => setUsername());
+
+      navUser?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (navLogout) {
+          const isVisible = navLogout.style.display === 'inline-block';
+          navLogout.style.display = isVisible ? 'none' : 'inline-block';
+        }
+      });
+
+      navLogout?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await supabase.auth.signOut();
+        localStorage.removeItem('auth-session-active');
+        localStorage.removeItem('sb-username');
+        if (navLogout) navLogout.style.display = 'none';
+        if (navUser) navUser.style.display = 'none';
+        window.location.replace('/');
+      });
+
+      document.addEventListener('click', () => {
+        if (navLogout) navLogout.style.display = 'none';
+      });
+    </script> </body> </html>

@@ -1,0 +1,190 @@
+---
+const { title } = Astro.props;
+import CheckoutHandler from '../components/CheckoutHandler.astro';
+import AuthGate from '../components/AuthGate.astro';
+---
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title} - DecoEvents Huancayo</title>
+    <link rel="stylesheet" href="/styles/main.css">
+    <link rel="stylesheet" href="/styles/responsive.css">
+    <link rel="icon" href="/principal.jpg">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+</head>
+<body>
+    <AuthGate />
+    <header class="header">
+        <nav class="nav">
+            <div class="nav-container">
+                <div class="nav-logo">
+                    <h2>DecoEvents Huancayo</h2>
+                </div>
+                <ul class="nav-menu">
+                    <li><a href="/">Inicio</a></li>
+                    <li><a href="/servicios">Servicios</a></li>
+                    <li><a href="/galeria">Galeria</a></li>
+                    <li><a href="/testimonios">Testimonios</a></li>
+                    <li><a href="/tienda">Tienda</a></li>
+                    <li><a href="/pedidos">Pedidos</a></li>
+                    <li><a href="/contacto">Contacto</a></li>
+                </ul>
+                <div class="nav-cart" id="cart-icon">
+                    <i class="fas fa-shopping-cart"></i>
+                    <span id="cart-count">0</span>
+                </div>
+                <div class="nav-user" id="nav-user" style="display:none">
+                    <i class="fas fa-user-circle"></i>
+                    <span id="nav-username"></span>
+                    <button id="nav-logout" class="nav-logout" style="display:none">Cerrar sesion</button>
+                </div>
+                <div class="nav-toggle">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <slot />
+    <CheckoutHandler />
+
+    <!-- Cart Modal -->
+    <div id="cart-modal" class="cart-modal">
+        <div class="cart-content">
+            <span class="close">&times;</span>
+            <h2>Carrito de Compras</h2>
+            <div id="cart-items"></div>
+            <div class="cart-total">
+                <strong>Total: S/ <span id="cart-total">0</span></strong>
+            </div>
+            <button class="btn btn-primary" id="checkout-btn">Proceder al Pago</button>
+        </div>
+    </div>
+
+    <footer class="footer">
+        <div class="container">
+            <div class="footer-content">
+                <div class="footer-section">
+                    <h3>DecoEvents Huancayo</h3>
+                    <p>Especializados en crear momentos inolvidables a traves de decoraciones unicas y personalizadas para todo tipo de celebraciones.</p>
+                    <div class="social-links">
+                        <a href="https://www.facebook.com/nelida.delrioescobar"><i class="fab fa-facebook"></i></a>
+                        <a href="https://www.tiktok.com/@nelidadelrioes985"><i class="fab fa-tiktok"></i></a>
+                        <a href="https://www.instagram.com/nelisdecor_events1510/"><i class="fab fa-instagram"></i></a>
+                        <a href="#"><i class="fab fa-pinterest"></i></a>
+                    </div>
+                </div>
+                <div class="footer-section">
+                    <h4>Servicios</h4>
+                    <ul>
+                        <li><a href="/servicios">Bodas</a></li>
+                        <li><a href="/servicios">Quinceaneras</a></li>
+                        <li><a href="/servicios">Cumpleanos</a></li>
+                        <li><a href="/servicios">Eventos Corporativos</a></li>
+                        <li><a href="/servicios">Graduaciones</a></li>
+                    </ul>
+                </div>
+                <div class="footer-section">
+                    <h4>Enlaces Rapidos</h4>
+                    <ul>
+                        <li><a href="/">Inicio</a></li>
+                        <li><a href="/galeria">Galeria</a></li>
+                        <li><a href="/testimonios">Testimonios</a></li>
+                        <li><a href="/contacto">Contacto</a></li>
+                    </ul>
+                </div>
+                <div class="footer-section">
+                    <h4>Contacto</h4>
+                    <div class="footer-contact">
+                        <p><i class="fas fa-map-marker-alt"></i> Av. Elegancia 123, Centro</p>
+                        <p><i class="fas fa-phone"></i> +51 956 726 612</p>
+                        <p><i class="fas fa-envelope"></i> info@eleganteventos.com</p>
+                    </div>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <p>&copy; 2024 DecoEvents Huancayo. Todos los derechos reservados.</p>
+            </div>
+        </div>
+    </footer>
+
+    <script is:inline src="/scripts/main.js"></script>
+    <script is:inline type="module">
+      import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+      const supabaseUrl = 'https://nhsrqbltygpodymjjdsg.supabase.co';
+      const supabaseAnonKey = 'sb_publishable_gNJUBnIY6WLzzE1X0bZkkA_UU7GMP1S';
+      if (!window.supabaseClient) {
+        window.supabaseClient = createClient(
+          supabaseUrl,
+          supabaseAnonKey,
+          { auth: { persistSession: true, autoRefreshToken: true } }
+        );
+      }
+      const supabase = window.supabaseClient;
+
+      const navUser = document.getElementById('nav-user');
+      const navUsername = document.getElementById('nav-username');
+      const navLogout = document.getElementById('nav-logout');
+
+      const cachedName = localStorage.getItem('sb-username');
+      if (cachedName && navUser && navUsername) {
+        navUsername.textContent = cachedName;
+        navUser.style.display = 'flex';
+      }
+
+      async function setUsername() {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) {
+          console.error('getSession error', error);
+        }
+        if (!data?.session) {
+          navUser?.setAttribute('style','display:none');
+          if (navLogout) navLogout.style.display = 'none';
+          localStorage.removeItem('sb-username');
+          return;
+        }
+        const user = data.session.user;
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('full_name')
+          .eq('id', user.id)
+          .single();
+        const name = profile?.full_name || user.email || 'Usuario';
+        localStorage.setItem('sb-username', name);
+        if (navUsername) navUsername.textContent = name;
+        if (navUser) navUser.style.display = 'flex';
+        if (navLogout) navLogout.style.display = 'inline-block';
+      }
+
+      setUsername();
+      supabase.auth.onAuthStateChange(() => setUsername());
+
+      navUser?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (navLogout) {
+          const isVisible = navLogout.style.display === 'inline-block';
+          navLogout.style.display = isVisible ? 'none' : 'inline-block';
+        }
+      });
+
+      navLogout?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await supabase.auth.signOut();
+        localStorage.removeItem('sb-username');
+        if (navLogout) navLogout.style.display = 'none';
+        if (navUser) navUser.style.display = 'none';
+        window.location.replace('/');
+      });
+
+      document.addEventListener('click', () => {
+        if (navLogout) navLogout.style.display = 'none';
+      });
+    </script>
+</body>
+</html>

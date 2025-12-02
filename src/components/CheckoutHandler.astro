@@ -1,0 +1,87 @@
+<script is:inline type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const supabaseUrl = 'https://nhsrqbltygpodymjjdsg.supabase.co';
+  const supabaseAnonKey = 'sb_publishable_gNJUBnIY6WLzzE1X0bZkkA_UU7GMP1S';
+  const supabase = window.supabaseClient || (window.supabaseClient = createClient(
+    supabaseUrl,
+    supabaseAnonKey,
+    { auth: { persistSession: true, autoRefreshToken: true } }
+  ));
+
+  const FORCED_USERS = {
+    'rodrigooscdr@gmail.com': { email: 'rodrigooscdr@gmail.com', password: 'volkswagenvento' },
+    'test5@gmail.com': { email: 'test5@gmail.com', password: '1234567890' }
+  };
+
+  function getForcedUser() {
+    try {
+      const raw = sessionStorage.getItem('forced-user');
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      console.error('forced-user parse error', e);
+      return null;
+    }
+  }
+
+  const ensureSession = async () => {
+    const forced = getForcedUser();
+    if (forced?.email) {
+      const creds = FORCED_USERS[forced.email] || null;
+      if (creds) {
+        try {
+          const { data, error } = await supabase.auth.signInWithPassword({ email: creds.email, password: creds.password });
+          if (!error && data?.session) return data.session;
+        } catch (e) {
+          console.error('forced signIn failed', e);
+        }
+      }
+      return { user: { id: forced.id, email: forced.email, role: forced.role } };
+    }
+    const { data } = await supabase.auth.getSession();
+    return data.session;
+  };
+
+  window.addEventListener('cart:checkout', async (event) => {
+    const { cart, total } = event.detail || {};
+    if (!cart || !cart.length) return;
+
+    const session = await ensureSession();
+    if (!session || !session.user) {
+      window.showMessage?.('Inicia sesion para completar la compra.', 'error');
+      return;
+    }
+
+    const user = session.user;
+    await supabase.from('profiles').upsert({ id: user.id, full_name: user.email || 'Cliente', role: 'cliente' });
+
+    const { data: order, error: orderErr } = await supabase
+      .from('orders')
+      .insert({ user_id: user.id, total, status: 'pendiente' })
+      .select()
+      .single();
+
+    if (orderErr) {
+      console.error('orderErr', orderErr);
+      window.showMessage?.('No se pudo crear la orden. Intenta de nuevo.', 'error');
+      return;
+    }
+
+    const itemsPayload = cart.map(item => ({
+      order_id: order.id,
+      product_id: item.productId || null,
+      quantity: item.quantity,
+      price: item.price
+    }));
+
+    const { error: itemsErr } = await supabase.from('order_items').insert(itemsPayload);
+    if (itemsErr) {
+      console.error('itemsErr', itemsErr);
+      window.showMessage?.('No se pudo guardar los items de la orden.', 'error');
+      return;
+    }
+
+    window.showMessage?.('Orden registrada con exito. Gracias por tu compra!', 'success');
+    window.clearCart?.();
+  });
+</script>

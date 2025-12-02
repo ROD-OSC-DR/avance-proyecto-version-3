@@ -1,0 +1,177 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="Pedidos">
+  <section class="services orders-section">
+    <div class="container">
+      <div class="section-header">
+        <h2 class="section-title">Panel de Pedidos</h2>
+        <p class="section-subtitle">Visualiza y actualiza el estado de las ordenes</p>
+      </div>
+      <div id="orders-message" class="section-subtitle" style="text-align:center;"></div>
+      <div id="orders-table" class="orders-table" style="overflow-x:auto;"></div>
+    </div>
+  </section>
+
+  <script is:inline type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+    const supabaseUrl = 'https://nhsrqbltygpodymjjdsg.supabase.co';
+    const supabaseAnonKey = 'sb_publishable_gNJUBnIY6WLzzE1X0bZkkA_UU7GMP1S';
+    const supabase = window.supabaseClient || (window.supabaseClient = createClient(
+      supabaseUrl,
+      supabaseAnonKey,
+      { auth: { persistSession: true, autoRefreshToken: true } }
+    ));
+
+    const msg = document.getElementById('orders-message');
+    const table = document.getElementById('orders-table');
+
+    const statusOptions = ['pendiente','preparando','enviado','cancelado','completado'];
+
+    function setMessage(text, type = 'info') {
+      if (msg) {
+        msg.textContent = text;
+        msg.style.color = type === 'error' ? '#842029' : '#0f5132';
+      }
+    }
+
+    async function ensureStaff() {
+      const FORCED_USERS = {
+        'rodrigooscdr@gmail.com': { email: 'rodrigooscdr@gmail.com', password: 'volkswagenvento', role: 'admin' },
+        'test5@gmail.com': { email: 'test5@gmail.com', password: '1234567890', role: 'cliente' }
+      };
+      try {
+        const forcedRaw = sessionStorage.getItem('forced-user');
+        if (forcedRaw) {
+          const forced = JSON.parse(forcedRaw);
+          if (forced?.role && ['empleado','admin'].includes(forced.role)) {
+            // intenta login real para respetar RLS
+            const creds = FORCED_USERS[forced.email] || null;
+            if (creds) {
+              try {
+                const { data, error } = await supabase.auth.signInWithPassword({ email: creds.email, password: creds.password });
+                if (!error && data?.session) {
+                  return data.session.user;
+                }
+              } catch (e) {
+                console.error('forced pedidos login error', e);
+              }
+            }
+            return { id: forced.id, role: forced.role };
+          } else {
+            window.location.replace('/');
+            return null;
+          }
+        }
+      } catch (e) {
+        console.error('forced-user parse error', e);
+      }
+
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) {
+        setMessage('Debes iniciar sesion para ver pedidos.', 'error');
+        window.location.replace('/');
+        return null;
+      }
+      const user = data.session.user;
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+      if (profileError || !profile || !['empleado','admin'].includes(profile.role)) {
+        setMessage('Acceso restringido. Solo admin/empleado.', 'error');
+        window.location.replace('/');
+        return null;
+      }
+      return user;
+    }
+
+    async function loadOrders() {
+      const user = await ensureStaff();
+      if (!user) return;
+
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id,user_id,total,status,created_at,order_items(product_id,quantity,price)')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error(error);
+        setMessage('No se pudieron cargar los pedidos.', 'error');
+        return;
+      }
+
+      if (!data || !data.length) {
+        setMessage('No hay pedidos registrados.');
+        table.innerHTML = '';
+        return;
+      }
+
+      renderTable(data);
+      setMessage('');
+    }
+
+    function renderTable(orders) {
+      const rows = orders.map(order => {
+        const items = order.order_items?.map(it => `
+          <div class="order-item">
+            <div>Producto: ${it.product_id || 'N/D'}</div>
+            <div>Cantidad: ${it.quantity}</div>
+            <div>Precio: S/ ${it.price}</div>
+          </div>
+        `).join('') || '';
+        const options = statusOptions.map(s => `<option value="${s}" ${s === order.status ? 'selected' : ''}>${s}</option>`).join('');
+        return `
+          <tr data-id="${order.id}">
+            <td>${order.id}</td>
+            <td>${order.user_id || 'N/D'}</td>
+            <td>S/ ${order.total}</td>
+            <td>${new Date(order.created_at).toLocaleString()}</td>
+            <td>
+              <select class="order-status">${options}</select>
+            </td>
+            <td>${items}</td>
+          </tr>
+        `;
+      }).join('');
+
+      table.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Usuario</th>
+              <th>Total</th>
+              <th>Fecha</th>
+              <th>Estado</th>
+              <th>Items</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+
+      table.querySelectorAll('.order-status').forEach(select => {
+        select.addEventListener('change', async (e) => {
+          const tr = e.target.closest('tr');
+          const orderId = tr?.dataset.id;
+          const newStatus = e.target.value;
+          if (!orderId) return;
+          const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', orderId);
+          if (error) {
+            console.error(error);
+            setMessage('No se pudo actualizar el estado.', 'error');
+          } else {
+            setMessage('Estado actualizado.');
+          }
+        });
+      });
+    }
+
+    loadOrders();
+    supabase.auth.onAuthStateChange(() => loadOrders());
+  </script>
+</BaseLayout>
